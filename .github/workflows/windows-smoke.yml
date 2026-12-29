@@ -1,0 +1,37 @@
+name: Windows terminal smoke test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - name: Verify native Windows and synthetic local copy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:OS -ne 'Windows_NT') { throw 'Windows required' }
+          cmd.exe /d /c ver
+          Write-Host ('PowerShell: ' + $PSVersionTable.PSVersion)
+          $root = Join-Path $env:RUNNER_TEMP ('terminal-smoke-' + [guid]::NewGuid().ToString('N'))
+          try {
+            $source = Join-Path $root 'simulated-usb'
+            $target = Join-Path $root 'installed-local'
+            New-Item -ItemType Directory -Path $root | Out-Null
+            New-Item -ItemType Directory -Path $source,$target | Out-Null
+            $script = Join-Path $source 'preview.ps1'
+            Set-Content -LiteralPath $script -Value 'Write-Output SYNTHETIC_LOCAL_COPY_OK' -Encoding utf8
+            $before = (Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash
+            $local = Join-Path $target 'preview.ps1'
+            Copy-Item -LiteralPath $script -Destination $local
+            if ((Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash -ne $before) { throw 'Hash mismatch' }
+            Remove-Item -LiteralPath $source -Recurse
+            if (Test-Path -LiteralPath $source) { throw 'Synthetic source still exists' }
+            if ((& $local) -ne 'SYNTHETIC_LOCAL_COPY_OK') { throw 'Local execution failed' }
+            Write-Host 'PASS: Windows available, verified copy, simulated source removed, local execution succeeded.'
+          } finally {
+            if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse }
+          }
+          Write-Host 'No physical USB, Windows Home shell, real AI credentials, private files, external models or production services tested.'
